@@ -2,6 +2,9 @@
 import 'package:flutter/material.dart';
 
 const hostSessionBlue = Color(0xFF0071FF);
+// The official blue is the accent; the slightly darker fill keeps white
+// labels legible on both system appearances.
+const hostSessionActionBlue = Color(0xFF0066E8);
 
 class HostSessionSurface extends StatelessWidget {
   const HostSessionSurface({
@@ -98,15 +101,14 @@ class HostPeerIdentity extends StatelessWidget {
     final small = TextStyle(fontSize: 12, color: secondary);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: dark ? const Color(0xFF24252B) : const Color(0xFFF0F2F5),
-            borderRadius: BorderRadius.circular(8),
+        SizedBox(
+          width: 24,
+          height: 24,
+          child: Icon(
+            sessionIcon,
+            size: 24,
+            color: dark ? const Color(0xFF80B7FF) : hostSessionBlue,
           ),
-          child: Icon(sessionIcon, size: 20, color: secondary),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -158,18 +160,23 @@ class HostPermissionItem extends StatelessWidget {
       label: label,
       checked: active,
       enabled: onPressed != null,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onPressed,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 28),
-          child: ExcludeSemantics(
-            child: Row(children: [
-              Icon(active ? Icons.check_box : Icons.check_box_outline_blank,
-                  size: 16, color: tint),
-              const SizedBox(width: 6),
-              Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
-            ]),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: onPressed,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 30),
+            child: ExcludeSemantics(
+              child: Row(children: [
+                Icon(active ? Icons.check_box : Icons.check_box_outline_blank,
+                    size: 16, color: tint),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(label, style: const TextStyle(fontSize: 12.5)),
+                ),
+              ]),
+            ),
           ),
         ),
       ),

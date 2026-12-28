@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/desktop/widgets/host_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,6 +52,9 @@ void main() {
       expect(peerName.maxLines, 1);
       expect(peerName.overflow, TextOverflow.ellipsis);
       expect(find.text('00:01:13'), findsOneWidget);
+      final sessionIcon =
+          tester.widget<Icon>(find.byIcon(Icons.desktop_mac_outlined));
+      expect(sessionIcon.size, 24);
       final action = find.widgetWithText(TextButton, 'Disconnect');
       await tester.ensureVisible(action);
       await tester.tap(action);
@@ -59,6 +63,36 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('permission row supports keyboard and full-width click',
+      (tester) async {
+    var requests = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 300,
+          child: Column(
+            children: [
+              HostPermissionItem(
+                  label: 'Keyboard', active: true, onPressed: () => requests++),
+              const HostPermissionItem(
+                  label: 'Read only', active: false, onPressed: null),
+            ],
+          ),
+        ),
+      ),
+    ));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(requests, 1);
+    final row = tester.getRect(find.byType(HostPermissionItem).first);
+    await tester.tapAt(Offset(row.right - 4, row.center.dy));
+    expect(requests, 2);
+    await tester.tap(find.text('Read only'));
+    expect(requests, 2);
+    expect(row.height, greaterThanOrEqualTo(30));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('permission rows respect read-only policy and retain state',
       (tester) async {

@@ -1285,15 +1285,15 @@ class _CmControlPanel extends StatelessWidget {
               : Theme.of(context).colorScheme.onSurface;
       final label = translate(text == 'Cancel' ? 'Decline' : text);
       final shape = RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         side: BorderSide(
           color: primary
-              ? hostSessionBlue
+              ? hostSessionActionBlue
               : (dark ? const Color(0xFF42444E) : const Color(0xFFD4D6DB)),
         ),
       );
       final button = Material(
-        color: primary ? hostSessionBlue : neutral,
+        color: primary ? hostSessionActionBlue : neutral,
         shape: shape,
         child: InkWell(
           customBorder: shape,
@@ -1306,16 +1306,25 @@ class _CmControlPanel extends StatelessWidget {
               ? null
               : (details) => checkClickTime(client.id, () => onTapDown(details)),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 32),
+            constraints: const BoxConstraints(minHeight: 30),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Center(
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w500, color: fg),
-                ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon is Icon) ...[
+                    Icon(icon.icon, size: 16, color: fg),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500, color: fg),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
