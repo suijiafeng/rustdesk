@@ -46,6 +46,50 @@ const String _kSettingPageTabKeyTag = 'settingPageTabKey';
 
 bool get _compactHostSettings => isMacOS && bind.isIncomingOnly();
 
+Color _hostMutedFill(ThemeData theme) => theme.brightness == Brightness.dark
+    ? const Color(0xFF34353C)
+    : const Color(0xFFE4E5E9);
+
+Color _hostHairline(ThemeData theme) =>
+    theme.textTheme.bodyMedium?.color?.withOpacity(0.12) ??
+    theme.dividerColor.withOpacity(0.5);
+
+ThemeData _hostSettingsTheme(ThemeData theme) {
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(6));
+  final button = OutlinedButton.styleFrom(
+    foregroundColor: theme.textTheme.bodyMedium?.color,
+    backgroundColor: theme.colorScheme.background,
+    side: BorderSide(color: _hostHairline(theme)),
+    minimumSize: const Size(0, 28),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    shape: shape,
+    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+  return theme.copyWith(
+    visualDensity: VisualDensity.compact,
+    textTheme: theme.textTheme.copyWith(
+      bodyMedium: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
+      bodySmall: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
+      titleSmall: theme.textTheme.titleSmall?.copyWith(fontSize: 14),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: button),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: theme.colorScheme.background,
+        foregroundColor: theme.textTheme.bodyMedium?.color,
+        elevation: 0,
+        minimumSize: const Size(0, 28),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        side: BorderSide(color: _hostHairline(theme)),
+        shape: shape,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    ),
+  );
+}
+
 
 class _TabInfo {
   late final SettingsTabKey key;
@@ -321,35 +365,23 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
         Container(
           width: 144,
           color: theme.colorScheme.background,
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          child: ListView(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                child: Text(translate('Settings'),
-                    style: theme.textTheme.bodySmall),
-              ),
-              Expanded(
-                child: ListView(
-                  children: [
-                    for (final tab in tabs) ...[
-                      if (tab.key == SettingsTabKey.account ||
-                          (tab.key == SettingsTabKey.about &&
-                              !DesktopSettingPage.tabKeys.contains(SettingsTabKey.account)))
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 6),
-                          child: Divider(height: 1),
-                        ),
-                      _hostListItem(context, tab),
-                    ],
-                  ],
-                ),
-              ),
+              for (final tab in tabs) ...[
+                if (tab.key == SettingsTabKey.account ||
+                    (tab.key == SettingsTabKey.about &&
+                        !DesktopSettingPage.tabKeys.contains(SettingsTabKey.account)))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Divider(height: 1, color: _hostHairline(theme)),
+                  ),
+                _hostListItem(context, tab),
+              ],
             ],
           ),
         ),
-        const VerticalDivider(width: 1),
+        VerticalDivider(width: 1, color: _hostHairline(theme)),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -357,21 +389,15 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
               Obx(() {
                 final tab = tabs.firstWhere((e) => e.key == selectedTab.value);
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
                   child: Text(translate(tab.label),
                       style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w500)),
+                          fontSize: 14, fontWeight: FontWeight.w600)),
                 );
               }),
               Expanded(
                 child: Theme(
-                  data: theme.copyWith(
-                    visualDensity: VisualDensity.compact,
-                    textTheme: theme.textTheme.copyWith(
-                      bodyMedium: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
-                      titleSmall: theme.textTheme.titleSmall?.copyWith(fontSize: 13),
-                    ),
-                  ),
+                  data: _hostSettingsTheme(theme),
                   child: PageView(
                     controller: controller,
                     physics: const NeverScrollableScrollPhysics(),
@@ -392,9 +418,9 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
       final theme = Theme.of(context);
       final color = theme.textTheme.bodyMedium?.color;
       return Padding(
-        padding: const EdgeInsets.only(bottom: 3),
+        padding: const EdgeInsets.only(bottom: 4),
         child: Material(
-          color: selected ? MyTheme.accent.withOpacity(0.10) : Colors.transparent,
+          color: selected ? _hostMutedFill(theme) : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
           child: InkWell(
             borderRadius: BorderRadius.circular(6),
@@ -404,21 +430,26 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
               controller.jumpToPage(index);
               selectedTab.value = tab.key;
             },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(tab.unselected,
-                      color: selected ? MyTheme.accent : color?.withOpacity(0.7),
-                      size: 16),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(translate(tab.label),
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: selected ? FontWeight.w500 : FontWeight.w400)),
-                  ),
-                ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(tab.unselected,
+                        color: color?.withOpacity(selected ? 0.95 : 0.70),
+                        size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(translate(tab.label),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400)),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -564,7 +595,7 @@ class _GeneralState extends State<_General> {
         controller: scrollController,
         padding: const EdgeInsets.only(bottom: 12),
         children: [
-          _Card(title: 'General', children: [
+          _Card(title: '', children: [
             theme(),
             language(),
           ]),
@@ -734,7 +765,7 @@ class _GeneralState extends State<_General> {
                     });
                   }
                 : null,
-            child: Text(translate(serviceStop.value ? 'Start' : 'Stop')),
+            child: Text(translate(serviceStop.value ? 'Start service' : 'Stop service')),
           ),
         );
       }
@@ -1305,7 +1336,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               block: locked,
               child: Column(children: [
                 password(context),
-                _Card(title: '2FA', children: [tfa()]),
+                _Card(title: '', children: [tfa()]),
                 permissions(context),
                 _hostDisclosure('Other', [
                   if (!isChangeIdDisabled())
@@ -1584,8 +1615,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           ],
         );
       if (_compactHostSettings) {
-        return _Card(title: 'Permissions', children: [
-          _hostChoice(
+        return _Card(title: '', children: [
+          _hostSettingRow(context, 'Permissions', _hostChoice(
             context,
             keys: [defaultOptionAccessMode, 'full', 'view'],
             labels: ['Custom', 'Full Access', 'Screen Share'].map(translate).toList(),
@@ -1596,8 +1627,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                     setState(() {});
                   }
                 : null,
-          ),
-          _hostDisclosure('Permissions', [permissionOptions]),
+          )),
+          _hostDisclosure('More', [permissionOptions]),
         ]);
       }
       return _Card(title: 'Permissions', children: [accessModeChoice, permissionOptions]);
@@ -1730,8 +1761,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
 
           final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
           if (_compactHostSettings) {
-            return _Card(title: 'Password', children: [
-              _hostChoice(
+            return _Card(title: '', children: [
+              _hostSettingRow(context, 'Connection', _hostChoice(
                 context,
                 keys: modeKeys,
                 labels: modeValues,
@@ -1739,7 +1770,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 onChanged: !locked && !isApproveModeFixed
                     ? (key) => model.setApproveMode(key)
                     : null,
-              ),
+              )),
               if (usePassword)
                 _hostSettingRow(context, 'Password', _hostChoice(
                   context,
@@ -2213,6 +2244,44 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
       bool showTooltip = false,
       String tooltipMessage = '',
     }) {
+      if (_compactHostSettings) {
+        final theme = Theme.of(context);
+        return InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: locked ? null : onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 34),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(child: Text(translate(title),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: disabledTextColor(context, !locked),
+                      ))),
+                  if (showTooltip)
+                    Tooltip(
+                      message: translate(tooltipMessage),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Icon(Icons.help_outline, size: 16,
+                            color: theme.textTheme.bodySmall?.color),
+                      ),
+                    ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing,
+                  ] else if (onTap != null)
+                    Icon(Icons.chevron_right, size: 16,
+                        color: theme.textTheme.bodySmall?.color),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
       final titleWidget = showTooltip
           ? Row(
               children: [
@@ -2261,28 +2330,36 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
     }
 
     Widget switchWidget(IconData icon, String title, String tooltipMessage,
-            String optionKey) =>
-        listTile(
-          icon: icon,
-          title: title,
-          showTooltip: true,
-          tooltipMessage: tooltipMessage,
-          trailing: Switch(
-            value: mainGetBoolOptionSync(optionKey),
-            onChanged: locked || isOptionFixed(optionKey)
-                ? null
-                : (value) {
-                    mainSetBoolOption(optionKey, value);
-                    setState(() {});
-                  },
-          ),
-        );
+        String optionKey) {
+      final value = mainGetBoolOptionSync(optionKey);
+      final enabled = !locked && !isOptionFixed(optionKey);
+      void change(bool value) {
+        mainSetBoolOption(optionKey, value);
+        setState(() {});
+      }
+      return listTile(
+        icon: icon,
+        title: title,
+        showTooltip: true,
+        tooltipMessage: tooltipMessage,
+        onTap: _compactHostSettings && enabled ? () => change(!value) : null,
+        trailing: Switch(
+          value: value,
+          onChanged: enabled ? change : null,
+          materialTapTargetSize: _compactHostSettings
+              ? MaterialTapTargetSize.shrinkWrap
+              : null,
+        ),
+      );
+    }
 
     final outgoingOnly = bind.isOutgoingOnly();
 
-    final divider = const Divider(height: 1, indent: 16, endIndent: 16);
+    final divider = _compactHostSettings
+        ? Divider(height: 1, color: _hostHairline(Theme.of(context)))
+        : const Divider(height: 1, indent: 16, endIndent: 16);
     return _Card(
-      title: 'Network',
+      title: _compactHostSettings ? '' : 'Network',
       children: [
         Container(
           child: Column(
@@ -2332,10 +2409,25 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
                               showTooltip: true,
                               tooltipMessage:
                                   '${translate('disable-udp-tip')}\n\n${translate('server-oss-not-support-tip')}',
+                              onTap: _compactHostSettings &&
+                                      !locked &&
+                                      !isOptionFixed(kOptionDisableUdp)
+                                  ? () async {
+                                      final value = bind.mainGetOptionSync(
+                                          key: kOptionDisableUdp) == 'Y';
+                                      await bind.mainSetOption(
+                                          key: kOptionDisableUdp,
+                                          value: value ? 'N' : 'Y');
+                                      setState(() {});
+                                    }
+                                  : null,
                               trailing: Switch(
                                 value: bind.mainGetOptionSync(
                                         key: kOptionDisableUdp) ==
                                     'Y',
+                                materialTapTargetSize: _compactHostSettings
+                                    ? MaterialTapTargetSize.shrinkWrap
+                                    : null,
                                 onChanged:
                                     locked || isOptionFixed(kOptionDisableUdp)
                                         ? null
@@ -3033,9 +3125,12 @@ class _AboutState extends State<_About> {
                     style: linkStyle,
                   ).marginSymmetric(vertical: 4.0)),
               Container(
-                decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
-                padding:
-                    const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+                decoration: BoxDecoration(color: _compactHostSettings
+                    ? Theme.of(context).colorScheme.background
+                    : const Color(0xFF2c8cff),
+                  borderRadius: _compactHostSettings ? BorderRadius.circular(6) : null),
+                padding: EdgeInsets.symmetric(
+                    vertical: _compactHostSettings ? 12 : 24, horizontal: 8),
                 child: SelectionArea(
                     child: Row(
                   children: [
@@ -3045,14 +3140,17 @@ class _AboutState extends State<_About> {
                         children: [
                           Text(
                             'Copyright © ${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\n$license',
-                            style: const TextStyle(color: Colors.white),
+                            style: TextStyle(color: _compactHostSettings
+                                ? Theme.of(context).textTheme.bodyMedium?.color
+                                : Colors.white),
                           ),
-                          Text(
-                            translate('Slogan_tip'),
-                            style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white),
-                          )
+                          if (!_compactHostSettings)
+                            Text(
+                              translate('Slogan_tip'),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white),
+                            )
                         ],
                       ),
                     ),
@@ -3072,15 +3170,31 @@ class _AboutState extends State<_About> {
 //#region components
 
 Widget _hostSettingRow(BuildContext context, String label, Widget control) {
-  return Row(
-    children: [
-      Expanded(child: Text(translate(label), style: const TextStyle(fontSize: 13))),
-      const SizedBox(width: 12),
-      Flexible(
-        child: Align(alignment: Alignment.centerRight, child: control),
+  return LayoutBuilder(builder: (context, constraints) {
+    final title = Text(translate(label), style: const TextStyle(fontSize: 13));
+    if (constraints.maxWidth < 280) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [title, const SizedBox(height: 4), control],
+        ),
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 32),
+      child: Row(
+        children: [
+          Expanded(flex: 4, child: title),
+          const SizedBox(width: 12),
+          Flexible(
+            flex: 5,
+            child: Align(alignment: AlignmentDirectional.centerEnd, child: control),
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  });
 }
 
 Widget _hostChoice(BuildContext context, {
@@ -3095,22 +3209,28 @@ Widget _hostChoice(BuildContext context, {
     padding: const EdgeInsets.symmetric(horizontal: 8),
     decoration: BoxDecoration(
       color: theme.colorScheme.background,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: theme.dividerColor.withOpacity(0.5)),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: _hostHairline(theme)),
     ),
     child: DropdownButtonHideUnderline(
       child: DropdownButton<String>(
         isDense: true,
         isExpanded: true,
+        itemHeight: null,
         value: keys.contains(value) ? value : keys.first,
         onChanged: onChanged == null ? null : (v) {
           if (v != null) onChanged(v);
         },
         iconSize: 16,
-        style: theme.textTheme.bodySmall,
+        style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
+        selectedItemBuilder: (_) => labels.map((label) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Tooltip(message: label,
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        )).toList(),
         items: List.generate(keys.length, (i) => DropdownMenuItem(
           value: keys[i],
-          child: Text(labels[i], maxLines: 2, overflow: TextOverflow.ellipsis),
+          child: Text(labels[i]),
         )),
       ),
     ),
@@ -3120,8 +3240,13 @@ Widget _hostChoice(BuildContext context, {
 Widget _hostDisclosure(String title, List<Widget> children) {
   return ExpansionTile(
     title: Text(translate(title), style: const TextStyle(fontSize: 13)),
+    dense: true,
+    visualDensity: VisualDensity.compact,
+    minTileHeight: 32,
     tilePadding: const EdgeInsets.symmetric(horizontal: 12),
     childrenPadding: const EdgeInsets.only(bottom: 4),
+    shape: const RoundedRectangleBorder(),
+    collapsedShape: const RoundedRectangleBorder(),
     children: children,
   );
 }
@@ -3133,19 +3258,22 @@ Widget _Card(
     List<Widget>? title_suffix}) {
   if (_compactHostSettings) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            Expanded(child: Text(translate(title),
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
-            ...?title_suffix,
-          ]),
-          const SizedBox(height: 6),
+          if (title.isNotEmpty || (title_suffix?.isNotEmpty ?? false)) ...[
+            Row(children: [
+              Expanded(child: Text(translate(title),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+              ...?title_suffix,
+            ]),
+            const SizedBox(height: 6),
+          ],
           ...children.map((child) => Padding(
             padding: const EdgeInsets.only(bottom: 4), child: child)),
-          const Divider(height: 14),
+          Builder(builder: (context) => Divider(height: 12,
+              color: _hostHairline(Theme.of(context)))),
         ],
       ),
     );
@@ -3475,6 +3603,17 @@ class _WaylandCardState extends State<WaylandCard> {
 // ignore: non_constant_identifier_names
 Widget _Button(String label, Function() onPressed,
     {bool enabled = true, String? tip, ButtonStyle? style}) {
+  if (_compactHostSettings) {
+    final button = style == null
+        ? OutlinedButton(onPressed: enabled ? onPressed : null,
+            child: Text(translate(label)))
+        : ElevatedButton(onPressed: enabled ? onPressed : null,
+            style: style, child: Text(translate(label)));
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: tip == null ? button : Tooltip(message: translate(tip), child: button),
+    );
+  }
   var button = ElevatedButton(
     onPressed: enabled ? onPressed : null,
     child: Text(
@@ -3495,6 +3634,15 @@ Widget _Button(String label, Function() onPressed,
 
 // ignore: non_constant_identifier_names
 Widget _SubButton(String label, Function() onPressed, [bool enabled = true]) {
+  if (_compactHostSettings) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton(
+        onPressed: enabled ? onPressed : null,
+        child: Text(translate(label)),
+      ),
+    );
+  }
   return Row(
     children: [
       ElevatedButton(
@@ -3557,10 +3705,10 @@ Widget _lock(
       return Container(
         decoration: BoxDecoration(
           color: theme.scaffoldBackgroundColor,
-          border: Border(top: BorderSide(color: theme.dividerColor.withOpacity(0.5))),
+          border: Border(top: BorderSide(color: _hostHairline(theme))),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        alignment: AlignmentDirectional.centerEnd,
         child: OutlinedButton.icon(
           onPressed: unlock,
           icon: const Icon(Icons.lock_outline, size: 16),
