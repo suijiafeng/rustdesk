@@ -29,9 +29,17 @@ jobs:
   build-for-macOS:
     name: macOS ARM64 preview
     needs: [generate-bridge]
-    runs-on: macos-26
+    # Alternate standard ARM64 image after repeated macos-26 runner allocation failures.
+    runs-on: macos-15
     timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
+      - name: Verify runner architecture and Xcode
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
         with:
