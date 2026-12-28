@@ -176,7 +176,7 @@ jobs:
         run: |
           FEATURES=$(./build.py --flutter --host-only --hwcodec --unix-file-copy-paste --screencapturekit --print-features)
           [[ ",$FEATURES," == *,host-only,* ]]
-          cargo test --locked --release --lib --features "$FEATURES" host_only_profile_uses_incoming_mode
+          cargo test --locked --release --lib --features "$FEATURES" host_only_ -- --test-threads=1
 
       - name: Ad-hoc sign and verify the test app
         shell: bash
