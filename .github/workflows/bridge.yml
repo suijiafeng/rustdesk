@@ -44,7 +44,7 @@ jobs:
             }
     steps:
       - name: Checkout source code
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (Node.js 24)
         with:
           persist-credentials: false
           submodules: recursive
@@ -81,14 +81,6 @@ jobs:
           prefix-key: bridge-${{ matrix.job.os }}
           # As in ci.yml: PRs restore master's entry instead of each saving its own.
           save-if: ${{ github.ref == 'refs/heads/master' }}
-
-      - name: Cache Bridge
-        id: cache-bridge
-        if: ${{ inputs.use-cache }}
-        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
-        with:
-          path: /tmp/flutter_rust_bridge
-          key: bridge-${{ matrix.job.flutter-version }}
 
       - name: Install flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
