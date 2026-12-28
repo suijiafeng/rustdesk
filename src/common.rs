@@ -2515,7 +2515,27 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+// The fork's opt-in host build uses the existing incoming-only UI and connection policy.
+// Treat it as a build profile, not as an authenticated custom-client configuration.
+#[cfg(feature = "host-only")]
+fn apply_host_only_profile() {
+    config::HARD_SETTINGS
+        .write()
+        .unwrap()
+        .insert("conn-type".to_owned(), "incoming".to_owned());
+}
+
+#[cfg(all(test, feature = "host-only"))]
+#[test]
+fn host_only_profile_uses_incoming_mode() {
+    apply_host_only_profile();
+    assert!(config::is_incoming_only());
+    assert!(!config::is_outgoing_only());
+}
+
 pub fn load_custom_client() {
+    #[cfg(feature = "host-only")]
+    apply_host_only_profile();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2684,6 +2704,8 @@ pub fn read_custom_client(config: &str) {
                 .insert(k, v.to_owned());
         };
     }
+    #[cfg(feature = "host-only")]
+    apply_host_only_profile();
 }
 
 #[inline]
