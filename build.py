@@ -4,6 +4,7 @@ import os
 import glob
 import contextlib
 import pathlib
+import plistlib
 import platform
 import zipfile
 import urllib.request
@@ -834,6 +835,95 @@ def build_deb_from_folder(version, binary_folder):
     os.chdir("..")
 
 
+HOST_MACOS_APP_NAME = 'RustDeskHost'
+HOST_MACOS_BUNDLE_ID = 'com.suijiafeng.rustdeskhost'
+HOST_MACOS_URL_SCHEME = 'rustdeskhost'
+
+
+@contextlib.contextmanager
+def host_macos_xcode_identity(macos_dir):
+    """Apply Host identity to Runner targets only, then restore the original source.
+
+    Command-line PRODUCT_NAME/PRODUCT_BUNDLE_IDENTIFIER overrides also affect Pod
+    targets. Instead scope the build settings, URL registration and product/module
+    references to the Runner project for this build. Preserve the original bytes
+    even when flutter exits with an error.
+    """
+    macos_dir = Path(macos_dir)
+    patches = {
+        'Runner/Configs/AppInfo.xcconfig': (
+            ('PRODUCT_NAME = RustDesk', 'PRODUCT_NAME = ' + HOST_MACOS_APP_NAME, 1),
+            ('PRODUCT_BUNDLE_IDENTIFIER = com.carriez.flutterHbb',
+             'PRODUCT_BUNDLE_IDENTIFIER = ' + HOST_MACOS_BUNDLE_ID, 1),
+        ),
+        'Runner/Info.plist': (
+            ('<string>com.carriez.rustdesk</string>',
+             '<string>' + HOST_MACOS_BUNDLE_ID + '</string>', 1),
+            ('<string>rustdesk</string>',
+             '<string>' + HOST_MACOS_URL_SCHEME + '</string>', 1),
+            ('<key>CFBundleName</key>',
+             '<key>CFBundleDisplayName</key>\n\t<string>RustDesk Host</string>\n\t<key>CFBundleName</key>', 1),
+        ),
+        'Runner.xcodeproj/project.pbxproj': (
+            ('PRODUCT_BUNDLE_IDENTIFIER = com.carriez.rustdesk;',
+             'PRODUCT_BUNDLE_IDENTIFIER = ' + HOST_MACOS_BUNDLE_ID + ';', 3),
+            ('RustDesk.app', HOST_MACOS_APP_NAME + '.app', 4),
+        ),
+        'Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme': (
+            ('BuildableName = "RustDesk.app"',
+             'BuildableName = "' + HOST_MACOS_APP_NAME + '.app"', 4),
+        ),
+        'Runner/Base.lproj/MainMenu.xib': (
+            ('customModule="RustDesk"', 'customModule="' + HOST_MACOS_APP_NAME + '"', 2),
+        ),
+    }
+    originals = {}
+    staged = {}
+    # Validate every expected source before touching any file, so upstream edits
+    # cannot silently produce a mixed-identity application.
+    for relative, replacements in patches.items():
+        path = macos_dir / relative
+        original = path.read_bytes()
+        updated = original
+        for before, after, count in replacements:
+            before, after = before.encode('utf-8'), after.encode('utf-8')
+            if updated.count(before) != count:
+                raise ValueError('Unexpected Host identity input: ' + str(path))
+            updated = updated.replace(before, after)
+        originals[path] = original
+        staged[path] = updated
+
+    try:
+        for path, updated in staged.items():
+            path.write_bytes(updated)
+        yield
+    finally:
+        for path, original in originals.items():
+            path.write_bytes(original)
+
+
+def verify_macos_host_bundle(app):
+    """Validate the built product, not just the requested build settings."""
+    app = Path(app)
+    info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+    if app.name != HOST_MACOS_APP_NAME + '.app':
+        raise ValueError('Unexpected Host application name: ' + str(app))
+    if info.get('CFBundleIdentifier') != HOST_MACOS_BUNDLE_ID:
+        raise ValueError('Unexpected Host bundle identifier')
+    if info.get('CFBundleExecutable') != HOST_MACOS_APP_NAME:
+        raise ValueError('Unexpected Host executable name')
+    if info.get('CFBundleName') != HOST_MACOS_APP_NAME:
+        raise ValueError('Unexpected Host bundle name')
+    url_types = info.get('CFBundleURLTypes', [])
+    if (len(url_types) != 1 or
+            url_types[0].get('CFBundleURLName') != HOST_MACOS_BUNDLE_ID or
+            url_types[0].get('CFBundleURLSchemes') != [HOST_MACOS_URL_SCHEME]):
+        raise ValueError('Unexpected Host URL registration: ' + repr(url_types))
+    executable = app / 'Contents/MacOS' / HOST_MACOS_APP_NAME
+    if not executable.is_file() or not os.access(str(executable), os.X_OK):
+        raise ValueError('Missing Host executable: ' + str(executable))
+
+
 def build_flutter_dmg(version, features):
     if not skip_cargo:
         # set minimum osx build target, now is 10.14, which is the same as the flutter xcode project
@@ -847,9 +937,24 @@ def build_flutter_dmg(version, features):
     # so the universal-by-default ARCHS_STANDARD doesn't try to link a missing slice.
     # FLUTTER_XCODE_* env vars are forwarded to xcodebuild as build settings.
     mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
-    system2(
-        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
-    system2('cp -rf ../target/release/service ./build/macos/Build/Products/Release/RustDesk.app/Contents/MacOS/')
+    host_only = 'host-only' in features.split(',')
+    app_name = HOST_MACOS_APP_NAME if host_only else 'RustDesk'
+    if host_only:
+        with host_macos_xcode_identity(Path('macos')):
+            system2(
+                f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
+    else:
+        system2(
+            f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
+    app = Path(flutter_build_dir) / (app_name + '.app')
+    if host_only:
+        # Runner writes the product name while embedding Flutter. A stale Host
+        # bundle left by a previous build must not hide a wrong product name.
+        product_marker = Path('macos/Flutter/ephemeral/.app_filename')
+        if product_marker.read_text().strip() != app.name:
+            raise ValueError('Flutter reported a different macOS product')
+        verify_macos_host_bundle(app)
+    system2(f'cp -rf ../target/release/service "{app}/Contents/MacOS/"')
     '''
     system2(
         "create-dmg --volname \"RustDesk Installer\" --window-pos 200 120 --window-size 800 400 --icon-size 100 --app-drop-link 600 185 --icon RustDesk.app 200 190 --hide-extension RustDesk.app rustdesk.dmg ./build/macos/Build/Products/Release/RustDesk.app")
@@ -920,6 +1025,12 @@ def main():
             feats = ','.join(get_features(args))
         print(feats)
         return
+
+    if osx and args.host_only:
+        if not args.flutter:
+            parser.error('macOS --host-only requires --flutter')
+        if args.skip_cargo:
+            parser.error('macOS --host-only must compile its own Rust binaries')
 
     if os.path.exists(exe_path):
         os.unlink(exe_path)

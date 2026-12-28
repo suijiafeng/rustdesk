@@ -45,6 +45,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Check isolated macOS packaging identity
+        run: python3 .github/scripts/test-macos-host-identity.py
+
       - name: Install build runtime
         run: |
           brew install llvm create-dmg
@@ -178,24 +181,26 @@ jobs:
       - name: Ad-hoc sign and verify the test app
         shell: bash
         run: |
-          APP=./flutter/build/macos/Build/Products/Release/RustDesk.app
+          APP=./flutter/build/macos/Build/Products/Release/RustDeskHost.app
           test -d "$APP"
-          test "$(lipo -archs "$APP/Contents/MacOS/RustDesk")" = arm64
+          python3 -c 'import sys, build; build.verify_macos_host_bundle(sys.argv[1])' "$APP"
+          test "$(lipo -archs "$APP/Contents/MacOS/RustDeskHost")" = arm64
           test "$(lipo -archs "$APP/Contents/MacOS/service")" = arm64
           bash ./.github/scripts/sign-macos-app.sh "$APP" - ./flutter/macos/Runner/Release.entitlements
           codesign --verify --deep --strict "$APP"
-          "$APP/Contents/MacOS/RustDesk" --version
+          codesign -d --verbose=4 "$APP" 2>&1 | grep -Fx 'Identifier=com.suijiafeng.rustdeskhost'
+          "$APP/Contents/MacOS/RustDeskHost" --version
 
       - name: Package the self-use preview
         shell: bash
         run: |
-          APP=./flutter/build/macos/Build/Products/Release/RustDesk.app
+          APP=./flutter/build/macos/Build/Products/Release/RustDeskHost.app
           VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           DMG="rustdesk-host-preview-${VERSION}-arm64.dmg"
           CREATE_DMG="$(readlink -f "$(command -v create-dmg)")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
-          create-dmg --volname "RustDesk Host preview" --icon RustDesk.app 200 190 --hide-extension RustDesk.app --window-size 800 400 "$DMG" "$APP"
+          create-dmg --volname "RustDesk Host preview" --icon RustDeskHost.app 200 190 --hide-extension RustDeskHost.app --window-size 800 400 "$DMG" "$APP"
           hdiutil verify "$DMG"
           shasum -a 256 "$DMG" > "$DMG.sha256"
 
