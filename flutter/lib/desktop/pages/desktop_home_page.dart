@@ -25,6 +25,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
+import '../widgets/host_credential_row.dart';
 import '../widgets/tabbar_widget.dart';
 
 class DesktopHomePage extends StatefulWidget {
@@ -103,7 +104,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   // The native incoming-only page uses the same server model and actions as
   // the original home page; only its presentation is different.
   Widget _buildHostHome(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final textColor = Theme.of(context).textTheme.bodyMedium?.color;
     final canChangeSettings = !bind.isDisableSettings() &&
         DesktopSettingPage.tabKeys.isNotEmpty;
@@ -138,7 +138,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               child: SizeChangedLayoutNotifier(
                 child: Padding(
                   key: _childKey,
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -146,7 +146,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                       if (bind.isCustomClient()) loadPowered(context),
                       if (bind.isCustomClient()) loadLogo(),
                       _hostStatus(context),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Consumer<ServerModel>(
                         builder: (_, model, __) => Obx(() {
                           final allowTemporaryPassword = !svcStopped.value &&
@@ -155,7 +155,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                           return Container(
                             clipBehavior: Clip.antiAlias,
                             decoration: BoxDecoration(
-                              color: colors.background,
+                              color: Theme.of(context).brightness == Brightness.dark
+                                  ? const Color(0xFF282B32)
+                                  : const Color(0xFFF0F1F3),
                               border: Border.all(
                                 color: textColor?.withOpacity(0.12) ??
                                     MyTheme.border,
@@ -166,20 +168,26 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                               children: [
                                 ValueListenableBuilder<TextEditingValue>(
                                   valueListenable: model.serverId,
-                                  builder: (_, value, __) => _hostCredential(
-                                    context,
-                                    'ID',
-                                    value.text,
-                                    [
-                                      _hostIcon(
-                                        context,
-                                        Icons.content_copy_outlined,
-                                        'Copy to clipboard',
-                                        () => _hostCopy(value.text),
-                                      ),
-                                    ],
-                                    onDoubleTap: () => _hostCopy(value.text),
-                                  ),
+                                  builder: (_, value, __) {
+                                    final canCopy = value.text.isNotEmpty &&
+                                        value.text != '-' &&
+                                        value.text != translate('Generating ...');
+                                    return HostCredentialRow(
+                                      label: translate('ID'),
+                                      value: value.text,
+                                      emphasize: true,
+                                      actionLabel: translate('Copy to clipboard'),
+                                      onTap: canCopy ? () => _hostCopy(value.text) : null,
+                                      actions: [
+                                        SizedBox(
+                                          width: 34,
+                                          height: 38,
+                                          child: Icon(Icons.content_copy_outlined,
+                                              size: 16, color: canCopy ? textColor : Theme.of(context).disabledColor),
+                                        ),
+                                      ],
+                                    );
+                                  },
                                 ),
                                 Divider(height: 1, color: textColor?.withOpacity(0.10)),
                                 ValueListenableBuilder<TextEditingValue>(
@@ -191,13 +199,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                         value.text != translate('Generating ...');
                                     final revealed =
                                         _hostPasswordVisible && available;
-                                    return _hostCredential(
-                                      context,
-                                      'One-time Password',
-                                      available
+                                    return HostCredentialRow(
+                                      label: translate('One-time Password'),
+                                      value: available
                                           ? (revealed ? value.text : '••••••')
                                           : '-',
-                                      [
+                                      actions: [
                                         _hostIcon(
                                           context,
                                           revealed ? Icons.visibility_off_outlined : Icons.visibility_outlined,
@@ -248,22 +255,21 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (permissionsReady)
-                            Tooltip(
-                              message: translate('Permissions'),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.check, color: Color(0xFF32BEA6), size: 15),
-                                  const SizedBox(width: 4),
-                                  Text(translate('Permissions'),
-                                      style: TextStyle(fontSize: 12, color: textColor?.withOpacity(0.75))),
-                                ],
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.check, color: Color(0xFF32BEA6), size: 16),
+                                const SizedBox(width: 4),
+                                Text(translate('Permissions'),
+                                    style: TextStyle(fontSize: 12, color: textColor?.withOpacity(0.75))),
+                              ],
                             ),
                           if (canChangeSettings)
                             OutlinedButton.icon(
                               style: OutlinedButton.styleFrom(
                                 visualDensity: VisualDensity.compact,
+                                minimumSize: const Size(0, 32),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                                 padding: const EdgeInsets.symmetric(horizontal: 10),
                               ),
                               onPressed: () => _openHostSettings(
@@ -271,7 +277,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                     ? SettingsTabKey.safety
                                     : DesktopSettingPage.tabKeys.first,
                               ),
-                              icon: const Icon(Icons.settings_outlined, size: 15),
+                              icon: const Icon(Icons.settings_outlined, size: 16),
                               label: Text(translate('Settings')),
                             ),
                           TextButton(
@@ -331,47 +337,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     });
   }
 
-  Widget _hostCredential(
-    BuildContext context,
-    String label,
-    String value,
-    List<Widget> actions, {
-    VoidCallback? onDoubleTap,
-  }) {
-    final textColor = Theme.of(context).textTheme.bodyMedium?.color;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Container(
-          width: 2, height: 20,
-          color: MyTheme.accent,
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 3,
-          child: Text(translate(label),
-              style: TextStyle(
-                  fontSize: 12, color: textColor?.withOpacity(0.75))),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 4,
-          child: GestureDetector(
-            onDoubleTap: onDoubleTap,
-            child: Text(value,
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-          ),
-        ),
-        ...actions,
-      ],
-    );
-  }
-
   Widget _hostIcon(BuildContext context, IconData icon, String label,
       VoidCallback? onPressed) {
     return IconButton(
       visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints(minWidth: 30, minHeight: 34),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 38),
       padding: const EdgeInsets.all(5),
       iconSize: 16,
       tooltip: translate(label),
