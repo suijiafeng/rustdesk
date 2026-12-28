@@ -83,6 +83,7 @@ pub fn verified_update_artifact_for_release_page_url(
     release_page_url: &str,
     query: UpdateArtifactQuery<'_>,
 ) -> ResultType<VerifiedUpdateArtifact> {
+    super::ensure_stock_update_allowed()?;
     let artifact = verified_update_artifact_from_release_page_url(release_page_url, &query)?;
     *VERIFIED_UPDATE_ARTIFACT.lock().unwrap() = Some(artifact.clone());
     Ok(artifact)
@@ -91,6 +92,7 @@ pub fn verified_update_artifact_for_release_page_url(
 pub fn verified_update_artifact_for_download_url(
     download_url: &str,
 ) -> ResultType<VerifiedUpdateArtifact> {
+    super::ensure_stock_update_allowed()?;
     VERIFIED_UPDATE_ARTIFACT
         .lock()
         .unwrap()

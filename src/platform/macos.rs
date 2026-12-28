@@ -40,7 +40,12 @@ use std::{
     process::{Command, Stdio},
     sync::Mutex,
 };
+#[cfg(not(feature = "host-only"))]
 pub use update_temp::try_remove_temp_update_dir;
+#[cfg(feature = "host-only")]
+pub fn try_remove_temp_update_dir(_dir: Option<&str>) {
+    // The original RustDesk may be using the shared update directory.
+}
 use update_temp::{copy_dmg_to_update_temp_file, get_update_temp_dir_string};
 use verified_dmg::{
     attach_dmg, copy_and_verify_dmg_file, extract_dmg_inner, verified_dmg_path, verify_stored_dmg,
@@ -261,10 +266,21 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         return true;
     }
 
-    let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file("install.scpt") else {
+    let install_template = if cfg!(feature = "host-only") {
+        "install_host.scpt"
+    } else {
+        "install.scpt"
+    };
+    let Some(install_script) = PRIVILEGES_SCRIPTS_DIR.get_file(install_template) else {
         return false;
     };
-    let Some(install_script_body) = install_script.contents_utf8().map(correct_app_name) else {
+    let Some(install_script_body) = install_script.contents_utf8().map(|script| {
+        if cfg!(feature = "host-only") {
+            script.to_owned()
+        } else {
+            correct_app_name(script)
+        }
+    }) else {
         return false;
     };
 
@@ -293,6 +309,9 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
         {
             Err(e) => {
                 log::error!("run osascript failed: {}", e);
+            }
+            Ok(status) if cfg!(feature = "host-only") && !status.success() => {
+                log::error!("RustDeskHost service install failed: {status}");
             }
             _ => {
                 let installed = std::path::Path::new(&agent_plist_file).exists();
@@ -402,13 +421,59 @@ fn update_daemon_agent(agent_plist_file: String, update_source: UpdateSource) ->
 }
 
 fn correct_app_name(s: &str) -> String {
-    let mut s = s.to_owned();
-    if let Some(bundleid) = get_bundle_id() {
-        s = s.replace("com.carriez.rustdesk", &bundleid);
+    #[cfg(feature = "host-only")]
+    {
+        // Replace original segments only. A subsequent lowercase replacement
+        // would otherwise turn the new bundle ID into rustdeskhosthost.
+        s.split("com.carriez.rustdesk")
+            .map(|segment| {
+                segment
+                    .replace("rustdesk", "rustdeskhost")
+                    .replace("RustDesk", crate::common::HOST_ONLY_APP_NAME)
+            })
+            .collect::<Vec<_>>()
+            .join(crate::common::HOST_ONLY_BUNDLE_ID)
     }
-    s = s.replace("rustdesk", &crate::get_app_name().to_lowercase());
-    s = s.replace("RustDesk", &crate::get_app_name());
-    s
+    #[cfg(not(feature = "host-only"))]
+    {
+        let mut s = s.to_owned();
+        if let Some(bundleid) = get_bundle_id() {
+            s = s.replace("com.carriez.rustdesk", &bundleid);
+        }
+        s = s.replace("rustdesk", &crate::get_app_name().to_lowercase());
+        s = s.replace("RustDesk", &crate::get_app_name());
+        s
+    }
+}
+
+#[cfg(all(test, feature = "host-only"))]
+#[test]
+fn host_only_launchd_templates_have_distinct_identity() {
+    for kind in ["agent", "daemon"] {
+        let file = format!("{kind}.plist");
+        let body = PRIVILEGES_SCRIPTS_DIR
+            .get_file(file)
+            .unwrap()
+            .contents_utf8()
+            .unwrap();
+        let body = correct_app_name(body);
+        assert!(body.contains("com.suijiafeng.rustdeskhost"));
+        assert!(body.contains("com.carriez.RustDeskHost_"));
+        assert!(body.contains("/Applications/RustDeskHost.app/Contents/MacOS/"));
+        assert!(!body.contains("rustdeskhosthost"));
+        assert!(!body.contains("com.carriez.rustdesk<"));
+        assert!(!body.contains("/Applications/RustDesk.app"));
+    }
+    let script = PRIVILEGES_SCRIPTS_DIR
+        .get_file("install_host.scpt")
+        .unwrap()
+        .contents_utf8()
+        .unwrap();
+    assert!(script.contains("/var/root/Library/Preferences/com.carriez.RustDeskHost"));
+    assert!(script.contains("/bin/mkdir -p -m 700"));
+    assert!(!script.contains("com.carriez.RustDesk/"));
+    assert!(!script.contains("com.carriez.RustDesk_service"));
+    assert!(!script.contains("com.carriez.RustDesk_server"));
 }
 
 fn write_plist_atomically(path: &str, body: &str) -> ResultType<()> {
@@ -1054,6 +1119,9 @@ pub fn quit_gui() {
 }
 
 pub fn update_me() -> ResultType<()> {
+    if cfg!(feature = "host-only") {
+        bail!("RustDeskHost uses manual updates");
+    }
     let cmd = std::env::current_exe()?;
     // RustDesk.app/Contents/MacOS/RustDesk
     let app_dir = cmd
@@ -1185,6 +1253,9 @@ fi
 }
 
 pub fn update_from_dmg(dmg_path: &str) -> ResultType<()> {
+    if cfg!(feature = "host-only") {
+        bail!("RustDeskHost uses manual updates");
+    }
     let update_temp_dir = get_update_temp_dir_string();
     println!("Starting update from DMG: {}", dmg_path);
     let update_result = (|| {
@@ -1207,6 +1278,9 @@ pub fn update_to_verified_dmg(
     expected_sha256: &str,
     expected_size: Option<u64>,
 ) -> ResultType<()> {
+    if cfg!(feature = "host-only") {
+        bail!("RustDeskHost uses manual updates");
+    }
     let verified_dmg = copy_and_verify_dmg_file(file, expected_sha256, expected_size)?;
     update_from_verified_dmg(&verified_dmg)?;
     // Remove the private DMG copy before this process exits.
@@ -1316,6 +1390,9 @@ fn verify_update_app_identity(installed: &Path, candidate: &Path) -> ResultType<
 /// Performs a silent update from a DMG file without any osascript dialog.
 /// Must be called from a process running as root (e.g. the service binary).
 pub fn update_from_dmg_as_root(dmg_path: &str, expected_version: &str) -> ResultType<()> {
+    if cfg!(feature = "host-only") {
+        bail!("RustDeskHost uses manual updates");
+    }
     let app_name = crate::get_app_name();
     validate_install_app_name(&app_name)?;
     let app_bundle = format!("/Applications/{}.app", app_name);

@@ -4161,8 +4161,13 @@ void earlyAssert() {
   assert('\1' == '1');
 }
 
+bool get hostPreviewManualUpdatesOnly =>
+    !isWeb &&
+    isMacOS &&
+    bind.mainGetCommonSync(key: 'host-preview-manual-updates-only') == 'true';
+
 void checkUpdate() {
-  if (!isWeb) {
+  if (!isWeb && !hostPreviewManualUpdatesOnly) {
     if (!bind.isCustomClient()) {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,

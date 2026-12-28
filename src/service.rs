@@ -6,6 +6,8 @@ fn main() {}
 #[cfg(target_os = "macos")]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(feature = "host-only")]
+    crate::common::init_sodium();
     crate::common::load_custom_client();
     if args.len() > 1 && args[1] == "--write-plists" {
         if let Err(e) = librustdesk::platform::write_plists() {
@@ -13,6 +15,11 @@ fn main() {
             std::process::exit(1);
         }
         std::process::exit(0);
+    }
+    #[cfg(feature = "host-only")]
+    if let Err(err) = crate::common::ensure_host_device_id() {
+        eprintln!("Failed to initialize RustDeskHost identity: {err}");
+        std::process::exit(1);
     }
     hbb_common::init_log(false, "service");
     crate::start_os_service();

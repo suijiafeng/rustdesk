@@ -11,6 +11,14 @@ fn main() {
         eprintln!("Global initialization failed.");
         return;
     }
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    {
+        common::load_custom_client();
+        if let Err(err) = common::ensure_host_device_id() {
+            eprintln!("Failed to initialize RustDeskHost identity: {err}");
+            std::process::exit(1);
+        }
+    }
     common::test_rendezvous_server();
     common::test_nat_type();
     common::global_clean();

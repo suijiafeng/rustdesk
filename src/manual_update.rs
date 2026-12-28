@@ -136,6 +136,7 @@ fn update_verified_dmg(
 }
 
 pub(crate) fn execute_macos_update(args: &[String]) -> ResultType<()> {
+    crate::updater::ensure_stock_update_allowed()?;
     match parse_macos_update_args(args)? {
         MacosUpdateArguments::CurrentApp => update_current_app(),
         MacosUpdateArguments::LegacyDmg(dmg_path) => update_legacy_dmg(dmg_path),
@@ -153,6 +154,17 @@ mod tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[cfg(feature = "host-only")]
+    #[test]
+    fn host_only_rejects_stock_cli_update_before_processing_arguments() {
+        let expected = crate::updater::ensure_stock_update_allowed()
+            .unwrap_err()
+            .to_string();
+        let error =
+            execute_macos_update(&args(&["--update", "--invalid-argument", "extra"])).unwrap_err();
+        assert_eq!(error.to_string(), expected);
     }
 
     #[test]

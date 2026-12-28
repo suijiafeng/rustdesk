@@ -129,6 +129,8 @@ pub fn init_sodium() {
 }
 
 pub fn global_init() -> bool {
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    init_host_identity();
     init_sodium();
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();
@@ -1068,7 +1070,7 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 }
 
 pub fn check_software_update() {
-    if is_custom_client() {
+    if cfg!(all(target_os = "macos", feature = "host-only")) || is_custom_client() {
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
@@ -1187,6 +1189,9 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if cfg!(all(target_os = "macos", feature = "host-only")) {
+        bail!("RustDeskHost uses manual updates");
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -2534,10 +2539,103 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+#[cfg(all(target_os = "macos", feature = "host-only"))]
+pub(crate) const HOST_ONLY_DIRECT_PORT: i32 = 22118;
+#[cfg(all(target_os = "macos", feature = "host-only"))]
+pub(crate) const HOST_ONLY_APP_NAME: &str = "RustDeskHost";
+#[cfg(all(target_os = "macos", feature = "host-only"))]
+pub(crate) const HOST_ONLY_BUNDLE_ID: &str = "com.suijiafeng.rustdeskhost";
+
+#[cfg(all(target_os = "macos", feature = "host-only"))]
+fn init_host_identity() {
+    *config::APP_NAME.write().unwrap() = HOST_ONLY_APP_NAME.to_owned();
+}
+
+#[cfg(all(target_os = "macos", feature = "host-only"))]
+fn new_host_device_id() -> String {
+    use hbb_common::rand::Rng as _;
+    hbb_common::rand::thread_rng()
+        .gen_range(1_000_000_000u32..2_000_000_000u32)
+        .to_string()
+}
+
+// Config::load() generates the same hardware-based ID as the original RustDesk
+// when no config exists. Seed the host's independent file before the first
+// Config access, using its supported legacy ID field; normal loading encrypts it.
+#[cfg(all(target_os = "macos", feature = "host-only"))]
+pub fn ensure_host_device_id() -> ResultType<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    init_host_identity();
+    let path = Config::path(format!("{HOST_ONLY_APP_NAME}.toml"));
+    let dir = path
+        .parent()
+        .filter(|dir| dir.is_absolute() && dir.ends_with("com.carriez.RustDeskHost"))
+        .ok_or_else(|| anyhow!("Missing RustDeskHost preferences directory"))?;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700).create(dir)?;
+    if !std::fs::symlink_metadata(dir)?.file_type().is_dir() {
+        bail!("RustDeskHost preferences path is not a real directory");
+    }
+    match std::fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => return Ok(()),
+        Ok(_) => bail!("RustDeskHost preferences path is not a regular file"),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+
+    // Publish only a complete config, without replacing any file written by
+    // another host process. The hard link is atomic on the same filesystem.
+    let tmp_path = dir.join(format!(
+        ".host-id-{}-{}",
+        std::process::id(),
+        hbb_common::rand::random::<u64>()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp_path)?;
+    let result = (|| -> ResultType<()> {
+        writeln!(file, "id = \"{}\"", new_host_device_id())?;
+        file.sync_all()?;
+        match std::fs::hard_link(&tmp_path, &path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                if std::fs::symlink_metadata(&path)?.file_type().is_file() {
+                    Ok(())
+                } else {
+                    bail!("RustDeskHost preferences path is not a regular file");
+                }
+            }
+            Err(err) => Err(err.into()),
+        }
+    })();
+    drop(file);
+    if let Err(err) = std::fs::remove_file(&tmp_path) {
+        log::warn!("Failed to remove RustDeskHost ID seed file: {err}");
+    }
+    result
+}
+
 // The fork's opt-in host build uses the existing incoming-only UI and connection policy.
 // Treat it as a build profile, not as an authenticated custom-client configuration.
 #[cfg(feature = "host-only")]
 fn apply_host_only_profile() {
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    {
+        init_host_identity();
+        config::OVERWRITE_SETTINGS
+            .write()
+            .unwrap()
+            .insert("enable-lan-discovery".to_owned(), "N".to_owned());
+        config::DEFAULT_SETTINGS
+            .write()
+            .unwrap()
+            .entry("direct-access-port".to_owned())
+            .or_insert_with(|| HOST_ONLY_DIRECT_PORT.to_string());
+    }
     config::HARD_SETTINGS
         .write()
         .unwrap()
@@ -2550,6 +2648,36 @@ fn host_only_profile_uses_incoming_mode() {
     apply_host_only_profile();
     assert!(config::is_incoming_only());
     assert!(!config::is_outgoing_only());
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(get_app_name(), HOST_ONLY_APP_NAME);
+        assert_eq!(get_uri_prefix(), "rustdeskhost://");
+        assert_eq!(get_full_name(), "com.carriez.RustDeskHost");
+        assert!(Config::path("RustDeskHost.toml")
+            .ends_with("com.carriez.RustDeskHost/RustDeskHost.toml"));
+        assert!(Config::ipc_path_for_uid(501, "").contains("/RustDeskHost-501/"));
+        assert!(Config::ipc_path_for_uid(501, "_service").contains("/RustDeskHost-service/"));
+        assert_eq!(
+            config::OVERWRITE_SETTINGS
+                .read()
+                .unwrap()
+                .get("enable-lan-discovery")
+                .map(String::as_str),
+            Some("N")
+        );
+        assert_eq!(
+            config::DEFAULT_SETTINGS
+                .read()
+                .unwrap()
+                .get("direct-access-port")
+                .map(String::as_str),
+            Some("22118")
+        );
+        for _ in 0..16 {
+            let id: u32 = new_host_device_id().parse().unwrap();
+            assert!((1_000_000_000..2_000_000_000).contains(&id));
+        }
+    }
 }
 
 pub fn load_custom_client() {
@@ -2653,6 +2781,8 @@ pub fn get_dst_align_rgba() -> usize {
 }
 
 pub fn read_custom_client(config: &str) {
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    apply_host_only_profile();
     let Ok(data) = decode64(config) else {
         log::error!("Failed to decode custom client config");
         return;
@@ -2674,8 +2804,10 @@ pub fn read_custom_client(config: &str) {
     };
 
     if let Some(app_name) = data.remove("app-name") {
-        if let Some(app_name) = app_name.as_str() {
-            *config::APP_NAME.write().unwrap() = app_name.to_owned();
+        if !cfg!(all(target_os = "macos", feature = "host-only")) {
+            if let Some(app_name) = app_name.as_str() {
+                *config::APP_NAME.write().unwrap() = app_name.to_owned();
+            }
         }
     }
 

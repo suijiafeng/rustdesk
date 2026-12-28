@@ -348,7 +348,10 @@ impl RendezvousMediator {
         #[cfg(target_os = "android")]
         let start_lan_listening = true;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        let start_lan_listening = crate::platform::is_installed();
+        // LAN discovery binds a fixed UDP port even when responding is disabled.
+        // The isolated macOS Host must not take that port away from stock RustDesk.
+        let start_lan_listening = crate::platform::is_installed()
+            && !cfg!(all(target_os = "macos", feature = "host-only"));
         if start_lan_listening {
             std::thread::spawn(move || {
                 allow_err!(super::lan::start_listening());
@@ -1411,14 +1414,19 @@ impl RendezvousMediator {
     }
 }
 
-fn get_direct_port() -> i32 {
-    let mut port = Config::get_option("direct-access-port")
-        .parse::<i32>()
-        .unwrap_or(0);
-    if port <= 0 {
-        port = RENDEZVOUS_PORT + 2;
+fn direct_port_or_default(value: &str) -> i32 {
+    let port = value.parse::<i32>().unwrap_or(0);
+    if port > 0 {
+        return port;
     }
-    port
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    return crate::common::HOST_ONLY_DIRECT_PORT;
+    #[cfg(not(all(target_os = "macos", feature = "host-only")))]
+    return RENDEZVOUS_PORT + 2;
+}
+
+fn get_direct_port() -> i32 {
+    direct_port_or_default(&Config::get_option("direct-access-port"))
 }
 
 async fn direct_server(server: ServerPtr) {
@@ -1800,6 +1808,19 @@ impl Drop for CheckIfResendPk {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn host_only_direct_port_default_is_isolated() {
+        // Explicit user-configured ports are still honored.
+        assert_eq!(super::direct_port_or_default("32118"), 32118);
+        #[cfg(all(target_os = "macos", feature = "host-only"))]
+        assert_eq!(
+            super::direct_port_or_default(""),
+            crate::common::HOST_ONLY_DIRECT_PORT
+        );
+        #[cfg(not(all(target_os = "macos", feature = "host-only")))]
+        assert_eq!(super::direct_port_or_default(""), super::RENDEZVOUS_PORT + 2);
+    }
+
     use super::{
         connection_meta, mpsc, tokio, wait_for_retry, AnswererSlot, Duration, IceRoute,
         Instant, IntoTargetAddr, Ordering, PunchHoleSent, RendezvousMediator, RendezvousMessage,

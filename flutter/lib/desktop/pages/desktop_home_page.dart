@@ -143,8 +143,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       buildPresetPasswordWarning(),
-                      if (bind.isCustomClient()) loadPowered(context),
-                      if (bind.isCustomClient()) loadLogo(),
+                      if (bind.isCustomClient() && !hostPreviewManualUpdatesOnly)
+                        loadPowered(context),
+                      if (bind.isCustomClient() && !hostPreviewManualUpdatesOnly)
+                        loadLogo(),
                       _hostStatus(context),
                       const SizedBox(height: 12),
                       Consumer<ServerModel>(
@@ -741,7 +743,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         await start_service(true);
       });
     }
-    if (!bind.isCustomClient() &&
+    if (!hostPreviewManualUpdatesOnly &&
+        !bind.isCustomClient() &&
         updateUrl.isNotEmpty &&
         !isCardClosed &&
         bind.mainUriPrefixSync().contains('rustdesk')) {

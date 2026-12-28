@@ -143,6 +143,10 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     #[cfg(feature = "flutter")]
     if _is_flutter_invoke_new_connection {
+        #[cfg(all(target_os = "macos", feature = "host-only"))]
+        if let Err(err) = crate::common::ensure_host_device_id() {
+            return Some(CoreMainAction::ExitFailure(err));
+        }
         return core_main_invoke_new_connection(std::env::args()).map(CoreMainAction::StartUi);
     }
     let click_setup = cfg!(windows) && args.is_empty() && crate::common::is_setup(&arg_exe);
@@ -167,6 +171,15 @@ pub fn core_main() -> Option<CoreMainAction> {
         } else if args[0] == "--build-date" {
             println!("{}", crate::BUILD_DATE);
             return None;
+        }
+    }
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    {
+        if args.first().map(String::as_str) == Some("--update") {
+            return finish_macos_update(crate::updater::ensure_stock_update_allowed());
+        }
+        if let Err(err) = crate::common::ensure_host_device_id() {
+            return Some(CoreMainAction::ExitFailure(err));
         }
     }
     #[cfg(windows)]
@@ -224,7 +237,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
         #[cfg(target_os = "macos")]
-        {
+        if !crate::updater::host_preview_manual_updates_only() {
             crate::platform::macos::try_remove_temp_update_dir(None);
         }
 

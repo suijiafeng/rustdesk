@@ -787,8 +787,12 @@ class _GeneralState extends State<_General> {
   Widget other() {
     final incomingOnly = bind.isIncomingOnly();
     final outgoingOnly = bind.isOutgoingOnly();
-    final showAutoUpdate = (isWindows && bind.mainIsInstalled()) ||
-    (isMacOS && bind.mainIsInstalled() && bind.mainIsInstalledDaemon(prompt: false) && !bind.isCustomClient());
+    final showAutoUpdate = !hostPreviewManualUpdatesOnly &&
+        ((isWindows && bind.mainIsInstalled()) ||
+            (isMacOS &&
+                bind.mainIsInstalled() &&
+                bind.mainIsInstalledDaemon(prompt: false) &&
+                !bind.isCustomClient()));
     final children = <Widget>[
       if (!isWeb && isWindows && !incomingOnly)
         _OptionCheckBox(
@@ -864,7 +868,7 @@ class _GeneralState extends State<_General> {
             ),
           ),
       ],
-      if (!isWeb && !bind.isCustomClient())
+      if (!isWeb && !hostPreviewManualUpdatesOnly && !bind.isCustomClient())
         _OptionCheckBox(
           context,
           'Check for software update on startup',
@@ -1829,7 +1833,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return _Card(title: 'Security', children: [
       shareRdp(context, enabled),
       _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
-          reverse: true, enabled: enabled),
+          reverse: true, enabled: enabled && !hostPreviewManualUpdatesOnly),
       ...directIp(context),
       ipList(kOptionIpBlacklist),
       ipList(kOptionWhitelist),
@@ -1905,10 +1909,14 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                       FilteringTextInputFormatter.allow(RegExp(
                           r'^([0-9]|[1-9]\d|[1-9]\d{2}|[1-9]\d{3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$')),
                     ],
-                    decoration: const InputDecoration(
-                      hintText: '21118',
-                      contentPadding:
-                          EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                    decoration: InputDecoration(
+                      hintText: isMacOS &&
+                              bind.isIncomingOnly() &&
+                              bind.mainGetAppNameSync() == 'RustDeskHost'
+                          ? '22118'
+                          : '21118',
+                      contentPadding: const EdgeInsets.symmetric(
+                          vertical: 12, horizontal: 12),
                     ),
                   ).workaroundFreezeLinuxMint().marginOnly(right: 15),
                 ),

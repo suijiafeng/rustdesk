@@ -97,13 +97,29 @@ pub fn update_controlling_session_count(count: usize) {
     CONTROLLING_SESSION_COUNT.store(count, Ordering::SeqCst);
 }
 
+/// This preview is distributed separately and must never install stock updates.
+pub(crate) const fn host_preview_manual_updates_only() -> bool {
+    cfg!(all(target_os = "macos", feature = "host-only"))
+}
+
+pub(crate) fn ensure_stock_update_allowed() -> ResultType<()> {
+    if host_preview_manual_updates_only() {
+        bail!("RustDesk Host preview requires a manual update from its own build.");
+    }
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub fn start_auto_update() {
+    if host_preview_manual_updates_only() {
+        return;
+    }
     let _sender = TX_MSG.lock().unwrap();
 }
 
 #[allow(dead_code)]
 pub fn manually_check_update() -> ResultType<()> {
+    ensure_stock_update_allowed()?;
     let sender = TX_MSG.lock().unwrap();
     sender.send(UpdateMsg::CheckUpdate)?;
     Ok(())
@@ -111,6 +127,9 @@ pub fn manually_check_update() -> ResultType<()> {
 
 #[allow(dead_code)]
 pub fn stop_auto_update() {
+    if host_preview_manual_updates_only() {
+        return;
+    }
     let sender = TX_MSG.lock().unwrap();
     sender.send(UpdateMsg::Exit).unwrap_or_default();
 }
@@ -187,6 +206,7 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
 }
 
 fn check_update(manually: bool) -> ResultType<()> {
+    ensure_stock_update_allowed()?;
     // On macOS, auto-update is handled by check_update_as_root() in the service process.
     // The shared check_update() path is only used for manual update checks from the GUI.
     #[cfg(target_os = "macos")]
@@ -472,6 +492,9 @@ fn wait_for_failed_update_retry() {
 /// Called from `start_os_service()` which runs as root via LaunchDaemon.
 #[cfg(target_os = "macos")]
 pub fn start_auto_update_macos() {
+    if host_preview_manual_updates_only() {
+        return;
+    }
     let spawn_result = std::thread::Builder::new()
         .name("rustdesk-auto-update".to_owned())
         .spawn(|| {
@@ -513,6 +536,8 @@ pub fn start_auto_update_macos() {
 
 #[cfg(target_os = "macos")]
 pub fn check_update_as_root() -> ResultType<bool> {
+    // Do not even touch the stock updater's shared lock, markers or temp files.
+    ensure_stock_update_allowed()?;
     let _update_lock = acquire_mac_update_lock()?;
     // Allow-auto-update setting
     if !config::Config::get_bool_option(keys::OPTION_ALLOW_AUTO_UPDATE) {
@@ -633,4 +658,30 @@ pub fn check_update_as_root() -> ResultType<bool> {
         );
     }
     result.map(|_| true)
+}
+
+#[cfg(test)]
+mod preview_policy_tests {
+    #[test]
+    fn host_only_stock_update_policy_is_scoped_to_macos() {
+        assert_eq!(
+            super::ensure_stock_update_allowed().is_err(),
+            cfg!(all(target_os = "macos", feature = "host-only"))
+        );
+    }
+
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    #[test]
+    fn host_only_rejects_official_metadata_before_reading_or_downloading() {
+        let expected = super::ensure_stock_update_allowed()
+            .unwrap_err()
+            .to_string();
+        let release = super::verified_update_artifact_for_release_page_url(
+            "invalid-release-url",
+            super::current_update_artifact_query(false),
+        );
+        let download = super::verified_update_artifact_for_download_url("invalid-download-url");
+        assert_eq!(release.err().unwrap().to_string(), expected);
+        assert_eq!(download.err().unwrap().to_string(), expected);
+    }
 }

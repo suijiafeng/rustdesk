@@ -43,6 +43,7 @@ lazy_static::lazy_static! {
 fn initialize(app_dir: &str, custom_client_config: &str) {
     // On mobile `global_init` below comes after the custom client's signature is verified.
     crate::common::init_sodium();
+    #[cfg(not(all(target_os = "macos", feature = "host-only")))]
     flutter::async_tasks::start_flutter_async_runner();
     // `APP_DIR` is set in `main_get_data_dir_ios()` on iOS.
     #[cfg(not(target_os = "ios"))]
@@ -54,6 +55,14 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
         crate::load_custom_client();
     } else {
         crate::read_custom_client(custom_client_config);
+    }
+    #[cfg(all(target_os = "macos", feature = "host-only"))]
+    {
+        if let Err(err) = crate::common::ensure_host_device_id() {
+            eprintln!("Failed to initialize RustDeskHost identity: {err}");
+            std::process::exit(1);
+        }
+        flutter::async_tasks::start_flutter_async_runner();
     }
     #[cfg(target_os = "android")]
     {
@@ -2691,6 +2700,11 @@ pub fn main_get_new_version() -> SyncReturn<String> {
 }
 
 pub fn main_update_me() -> SyncReturn<bool> {
+    #[cfg(target_os = "macos")]
+    if let Err(err) = crate::updater::ensure_stock_update_allowed() {
+        push_update_me_error(err.to_string());
+        return SyncReturn(false);
+    }
     update_me("".to_owned());
     SyncReturn(true)
 }
@@ -3008,6 +3022,12 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    if key == "host-preview-manual-updates-only" {
+        #[cfg(target_os = "macos")]
+        return crate::updater::host_preview_manual_updates_only().to_string();
+        #[cfg(not(target_os = "macos"))]
+        return false.to_string();
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {
