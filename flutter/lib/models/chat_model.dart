@@ -330,7 +330,7 @@ class ChatModel with ChangeNotifier {
         await setWindowsCmWindowBounds(kConnectionManagerWindowSizeClosedChat);
       } else {
         await windowManager.setSizeAlignment(
-            kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
+            getConnectionManagerWindowSizeClosedChat(), Alignment.topRight);
       }
     } else {
       final currentSelectedTab =
@@ -346,7 +346,7 @@ class ChatModel with ChangeNotifier {
         await setWindowsCmWindowBounds(kConnectionManagerWindowSizeOpenChat);
       } else {
         await windowManager.setSizeAlignment(
-            kConnectionManagerWindowSizeOpenChat, Alignment.topRight);
+            getConnectionManagerWindowSizeOpenChat(), Alignment.topRight);
       }
       _isShowCMSidePage = !_isShowCMSidePage;
       notifyListeners();

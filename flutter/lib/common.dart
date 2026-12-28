@@ -3906,7 +3906,9 @@ Widget loadIcon(double size) {
           ));
 }
 
-var imcomingOnlyHomeSize = Size(280, 300);
+// The compact host presentation is currently macOS-only.
+var imcomingOnlyHomeSize =
+    isMacOS ? const Size(346, 230) : const Size(280, 300);
 Size getIncomingOnlyHomeSize() {
   final magicWidth = isWindows ? 11.0 : 2.0;
   final magicHeight = 10.0;
@@ -3915,7 +3917,19 @@ Size getIncomingOnlyHomeSize() {
 }
 
 Size getIncomingOnlySettingsSize() {
-  return Size(768, 600);
+  return isMacOS ? const Size(600, 430) : const Size(768, 600);
+}
+
+Size getConnectionManagerWindowSizeClosedChat() {
+  return isMacOS && bind.isIncomingOnly()
+      ? const Size(346, 360)
+      : kConnectionManagerWindowSizeClosedChat;
+}
+
+Size getConnectionManagerWindowSizeOpenChat() {
+  return isMacOS && bind.isIncomingOnly()
+      ? const Size(746, 360)
+      : kConnectionManagerWindowSizeOpenChat;
 }
 
 bool isInHomePage() {
