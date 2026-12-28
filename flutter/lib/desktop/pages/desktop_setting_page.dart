@@ -44,6 +44,9 @@ const Color _accentColor = MyTheme.accent;
 const String _kSettingPageControllerTag = 'settingPageController';
 const String _kSettingPageTabKeyTag = 'settingPageTabKey';
 
+bool get _compactHostSettings => isMacOS && bind.isIncomingOnly();
+
+
 class _TabInfo {
   late final SettingsTabKey key;
   late final String label;
@@ -277,6 +280,9 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (_compactHostSettings) {
+      return _buildHostSettings(context);
+    }
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.background,
       body: _buildBlock(
@@ -304,6 +310,121 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
         ],
       ),
     );
+  }
+
+  Widget _buildHostSettings(BuildContext context) {
+    final theme = Theme.of(context);
+    final tabs = _settingTabs();
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      body: _buildBlock(children: [
+        Container(
+          width: 144,
+          color: theme.colorScheme.background,
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: Text(translate('Settings'),
+                    style: theme.textTheme.bodySmall),
+              ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    for (final tab in tabs) ...[
+                      if (tab.key == SettingsTabKey.account ||
+                          (tab.key == SettingsTabKey.about &&
+                              !DesktopSettingPage.tabKeys.contains(SettingsTabKey.account)))
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Divider(height: 1),
+                        ),
+                      _hostListItem(context, tab),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const VerticalDivider(width: 1),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Obx(() {
+                final tab = tabs.firstWhere((e) => e.key == selectedTab.value);
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text(translate(tab.label),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500)),
+                );
+              }),
+              Expanded(
+                child: Theme(
+                  data: theme.copyWith(
+                    visualDensity: VisualDensity.compact,
+                    textTheme: theme.textTheme.copyWith(
+                      bodyMedium: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
+                      titleSmall: theme.textTheme.titleSmall?.copyWith(fontSize: 13),
+                    ),
+                  ),
+                  child: PageView(
+                    controller: controller,
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: _children(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _hostListItem(BuildContext context, _TabInfo tab) {
+    return Obx(() {
+      final selected = tab.key == selectedTab.value;
+      final theme = Theme.of(context);
+      final color = theme.textTheme.bodyMedium?.color;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 3),
+        child: Material(
+          color: selected ? MyTheme.accent.withOpacity(0.10) : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () {
+              final index = DesktopSettingPage.tabKeys.indexOf(tab.key);
+              if (index < 0) return;
+              controller.jumpToPage(index);
+              selectedTab.value = tab.key;
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(tab.unselected,
+                      color: selected ? MyTheme.accent : color?.withOpacity(0.7),
+                      size: 16),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(translate(tab.label),
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: selected ? FontWeight.w500 : FontWeight.w400)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    });
   }
 
   Widget _header(BuildContext context) {
@@ -409,10 +530,59 @@ class _GeneralState extends State<_General> {
       isWeb ? RxBool(false) : Get.find<RxBool>(tag: 'stop-service');
   RxBool serviceBtnEnabled = true.obs;
   final GlobalKey _minToolbarOptionKey = GlobalKey();
+  Timer? _hostServiceTimer;
+  bool _hostServiceInstalled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_compactHostSettings && !bind.isDisableInstallation()) {
+      _hostServiceInstalled = bind.mainIsInstalled() &&
+          bind.mainIsInstalledDaemon(prompt: false);
+      _hostServiceTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final installed = bind.mainIsInstalled() &&
+            bind.mainIsInstalledDaemon(prompt: false);
+        if (_hostServiceInstalled != installed) {
+          setState(() => _hostServiceInstalled = installed);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _hostServiceTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
+    if (_compactHostSettings) {
+      return ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.only(bottom: 12),
+        children: [
+          _Card(title: 'General', children: [
+            theme(),
+            language(),
+          ]),
+          _Card(title: 'Service', children: [
+            service(),
+            if (!bind.isDisableInstallation())
+              _hostBackgroundService(context),
+          ]),
+          _hostDisclosure('Other', [
+            if (!isWeb) hwcodec(),
+            if (!isWeb) audio(context),
+            if (!isWeb) record(context),
+            if (!isWeb) WaylandCard(),
+            other(),
+          ]),
+        ],
+      );
+    }
     final showMcpServer = !isWeb && !bind.isIncomingOnly();
     return ListView(
       controller: scrollController,
@@ -475,6 +645,32 @@ class _GeneralState extends State<_General> {
     });
   }
 
+  Widget _hostBackgroundService(BuildContext context) {
+    if (!bind.mainIsInstalled()) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _hostSettingRow(
+            context,
+            'Start the screen sharing service on boot, requires special permissions',
+            _hostServiceInstalled
+                ? const Icon(Icons.check_circle_outline,
+                    size: 18, color: Color(0xFF32BEA6))
+                : OutlinedButton(
+                    onPressed: () {
+                      // Same privileged installer invoked by the original home card.
+                      bind.mainIsInstalledDaemon(prompt: true);
+                    },
+                    child: Text(translate('Install')),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget theme() {
     final current = MyTheme.getThemeModePreference().toShortString();
     onChanged(String value) async {
@@ -483,6 +679,15 @@ class _GeneralState extends State<_General> {
     }
 
     final isOptFixed = isOptionFixed(kCommConfKeyTheme);
+    if (_compactHostSettings) {
+      return _hostSettingRow(context, 'Theme', _hostChoice(
+        context,
+        keys: ['light', 'dark', 'system'],
+        labels: ['Light', 'Dark', 'Follow System'].map(translate).toList(),
+        value: current,
+        onChanged: isOptFixed ? null : onChanged,
+      ));
+    }
     return _Card(title: 'Theme', children: [
       _Radio<String>(context,
           value: 'light',
@@ -515,6 +720,24 @@ class _GeneralState extends State<_General> {
         return const Offstage();
       }
 
+      if (_compactHostSettings) {
+        return _hostSettingRow(
+          context,
+          serviceStop.value ? 'Service is not running' : 'Service is running',
+          OutlinedButton(
+            onPressed: serviceBtnEnabled.value
+                ? () async {
+                    serviceBtnEnabled.value = false;
+                    await start_service(serviceStop.value);
+                    Future.delayed(const Duration(seconds: 1), () {
+                      serviceBtnEnabled.value = true;
+                    });
+                  }
+                : null,
+            child: Text(translate(serviceStop.value ? 'Start' : 'Stop')),
+          ),
+        );
+      }
       return _Card(title: 'Service', children: [
         _Button(serviceStop.value ? 'Start' : 'Stop', () {
           () async {
@@ -946,16 +1169,26 @@ class _GeneralState extends State<_General> {
         currentKey = defaultOptionLang;
       }
       final isOptFixed = isOptionFixed(kCommConfKeyLang);
+      Future<void> changeLanguage(String key) async {
+        await bind.mainSetLocalOption(key: kCommConfKeyLang, value: key);
+        if (isWeb) reloadCurrentWindow();
+        if (!isWeb) reloadAllWindows();
+        if (!isWeb) bind.mainChangeLanguage(lang: key);
+      }
+      if (_compactHostSettings) {
+        return _hostSettingRow(context, 'Language', _hostChoice(
+          context,
+          keys: keys,
+          labels: values,
+          value: currentKey,
+          onChanged: isOptFixed ? null : changeLanguage,
+        ));
+      }
       return ComboBox(
         keys: keys,
         values: values,
         initialKey: currentKey,
-        onChanged: (key) async {
-          await bind.mainSetLocalOption(key: kCommConfKeyLang, value: key);
-          if (isWeb) reloadCurrentWindow();
-          if (!isWeb) reloadAllWindows();
-          if (!isWeb) bind.mainChangeLanguage(lang: key);
-        },
+        onChanged: changeLanguage,
         enabled: !isOptFixed,
       ).marginOnly(left: _kContentHMargin);
     });
@@ -1063,6 +1296,32 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (_compactHostSettings) {
+      return Column(children: [
+        Expanded(
+          child: SingleChildScrollView(
+            controller: scrollController,
+            child: preventMouseKeyBuilder(
+              block: locked,
+              child: Column(children: [
+                password(context),
+                _Card(title: '2FA', children: [tfa()]),
+                permissions(context),
+                _hostDisclosure('Other', [
+                  if (!isChangeIdDisabled())
+                    _Card(title: 'ID', children: [changeId()]),
+                  more(context),
+                ]),
+              ]),
+            ),
+          ),
+        ),
+        _lock(locked, 'Unlock Security Settings', () {
+          locked = false;
+          setState(() {});
+        }),
+      ]);
+    }
     return SingleChildScrollView(
         controller: scrollController,
         child: Column(
@@ -1265,8 +1524,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           break;
       }
 
-      return _Card(title: 'Permissions', children: [
-        ComboBox(
+      final accessModeChoice = ComboBox(
             keys: [
               defaultOptionAccessMode,
               'full',
@@ -1282,8 +1540,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             onChanged: (mode) async {
               await bind.mainSetOption(key: kOptionAccessMode, value: mode);
               setState(() {});
-            }).marginOnly(left: _kContentHMargin),
-        Column(
+            }).marginOnly(left: _kContentHMargin);
+      final permissionOptions = Column(
           children: [
             _OptionCheckBox(
                 context, 'Enable keyboard/mouse', kOptionEnableKeyboard,
@@ -1324,8 +1582,25 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 kOptionAllowRemoteConfigModification,
                 enabled: enabled, fakeValue: fakeValue),
           ],
-        ),
-      ]);
+        );
+      if (_compactHostSettings) {
+        return _Card(title: 'Permissions', children: [
+          _hostChoice(
+            context,
+            keys: [defaultOptionAccessMode, 'full', 'view'],
+            labels: ['Custom', 'Full Access', 'Screen Share'].map(translate).toList(),
+            value: initialKey,
+            onChanged: enabled && !isOptionFixed(kOptionAccessMode)
+                ? (selected) async {
+                    await bind.mainSetOption(key: kOptionAccessMode, value: selected);
+                    setState(() {});
+                  }
+                : null,
+          ),
+          _hostDisclosure('Permissions', [permissionOptions]),
+        ]);
+      }
+      return _Card(title: 'Permissions', children: [accessModeChoice, permissionOptions]);
     }
 
     return tmpWrapper();
@@ -1349,36 +1624,32 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           bool permEnabled = model.verificationMethod != kUseTemporaryPassword;
           String currentValue =
               passwordValues[passwordKeys.indexOf(model.verificationMethod)];
+          Future<void> changeVerification(String value) async {
+            callback() async {
+              await model.setVerificationMethod(
+                  passwordKeys[passwordValues.indexOf(value)]);
+              await model.updatePasswordModel();
+            }
+
+            if (value == passwordValues[passwordKeys.indexOf(kUsePermanentPassword)] &&
+                (await bind.mainGetCommon(key: "permanent-password-set")) != "true") {
+              if (isChangePermanentPasswordDisabled()) {
+                await callback();
+                return;
+              }
+              setPasswordDialog(notEmptyCallback: callback);
+            } else {
+              await callback();
+            }
+          }
+
           List<Widget> radios = passwordValues
               .map((value) => _Radio<String>(
                     context,
                     value: value,
                     groupValue: currentValue,
                     label: value,
-                    onChanged: locked
-                        ? null
-                        : ((value) async {
-                            callback() async {
-                              await model.setVerificationMethod(
-                                  passwordKeys[passwordValues.indexOf(value)]);
-                              await model.updatePasswordModel();
-                            }
-
-                            if (value ==
-                                    passwordValues[passwordKeys
-                                        .indexOf(kUsePermanentPassword)] &&
-                                (await bind.mainGetCommon(
-                                        key: "permanent-password-set")) !=
-                                    "true") {
-                              if (isChangePermanentPasswordDisabled()) {
-                                await callback();
-                                return;
-                              }
-                              setPasswordDialog(notEmptyCallback: callback);
-                            } else {
-                              await callback();
-                            }
-                          }),
+                    onChanged: locked ? null : changeVerification,
                   ))
               .toList();
 
@@ -1395,6 +1666,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           List<Widget> lengthRadios = ['6', '8', '10']
               .map((value) => GestureDetector(
                     child: Row(
+                      mainAxisSize: _compactHostSettings ? MainAxisSize.min : MainAxisSize.max,
                       children: [
                         Radio(
                             value: value,
@@ -1457,6 +1729,39 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           final usePassword = model.approveMode != 'click';
 
           final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
+          if (_compactHostSettings) {
+            return _Card(title: 'Password', children: [
+              _hostChoice(
+                context,
+                keys: modeKeys,
+                labels: modeValues,
+                value: modeInitialKey,
+                onChanged: !locked && !isApproveModeFixed
+                    ? (key) => model.setApproveMode(key)
+                    : null,
+              ),
+              if (usePassword)
+                _hostSettingRow(context, 'Password', _hostChoice(
+                  context,
+                  keys: passwordKeys,
+                  labels: passwordValues,
+                  value: model.verificationMethod,
+                  onChanged: locked ? null : (key) =>
+                      changeVerification(passwordValues[passwordKeys.indexOf(key)]),
+                )),
+              if (usePassword)
+                _hostDisclosure('One-time Password', [
+                  _SubLabeledWidget(context, 'One-time password length',
+                    Wrap(children: lengthRadios),
+                    enabled: tmpEnabled && !locked,
+                  ),
+                  numericOneTimePassword,
+                ]),
+              if (usePassword && !isChangePermanentPasswordDisabled())
+                _SubButton('Set permanent password', setPasswordDialog,
+                    permEnabled && !locked),
+            ]);
+          }
           return _Card(title: 'Password', children: [
             ComboBox(
               enabled: !locked && !isApproveModeFixed,
@@ -1857,6 +2162,22 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (_compactHostSettings) {
+      return Column(children: [
+        Expanded(
+          child: ListView(controller: scrollController, children: [
+            preventMouseKeyBuilder(
+              block: locked,
+              child: network(context),
+            ),
+          ]),
+        ),
+        _lock(locked, 'Unlock Network Settings', () {
+          locked = false;
+          setState(() {});
+        }),
+      ]);
+    }
     return ListView(controller: scrollController, children: [
       _lock(locked, 'Unlock Network Settings', () {
         locked = false;
@@ -2750,11 +3071,85 @@ class _AboutState extends State<_About> {
 
 //#region components
 
+Widget _hostSettingRow(BuildContext context, String label, Widget control) {
+  return Row(
+    children: [
+      Expanded(child: Text(translate(label), style: const TextStyle(fontSize: 13))),
+      const SizedBox(width: 12),
+      Flexible(
+        child: Align(alignment: Alignment.centerRight, child: control),
+      ),
+    ],
+  );
+}
+
+Widget _hostChoice(BuildContext context, {
+  required List<String> keys,
+  required List<String> labels,
+  required String value,
+  required ValueChanged<String>? onChanged,
+}) {
+  final theme = Theme.of(context);
+  return Container(
+    constraints: const BoxConstraints(minHeight: 28, maxWidth: 240),
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    decoration: BoxDecoration(
+      color: theme.colorScheme.background,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: theme.dividerColor.withOpacity(0.5)),
+    ),
+    child: DropdownButtonHideUnderline(
+      child: DropdownButton<String>(
+        isDense: true,
+        isExpanded: true,
+        value: keys.contains(value) ? value : keys.first,
+        onChanged: onChanged == null ? null : (v) {
+          if (v != null) onChanged(v);
+        },
+        iconSize: 16,
+        style: theme.textTheme.bodySmall,
+        items: List.generate(keys.length, (i) => DropdownMenuItem(
+          value: keys[i],
+          child: Text(labels[i], maxLines: 2, overflow: TextOverflow.ellipsis),
+        )),
+      ),
+    ),
+  );
+}
+
+Widget _hostDisclosure(String title, List<Widget> children) {
+  return ExpansionTile(
+    title: Text(translate(title), style: const TextStyle(fontSize: 13)),
+    tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+    childrenPadding: const EdgeInsets.only(bottom: 4),
+    children: children,
+  );
+}
+
 // ignore: non_constant_identifier_names
 Widget _Card(
     {required String title,
     required List<Widget> children,
     List<Widget>? title_suffix}) {
+  if (_compactHostSettings) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(child: Text(translate(title),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+            ...?title_suffix,
+          ]),
+          const SizedBox(height: 6),
+          ...children.map((child) => Padding(
+            padding: const EdgeInsets.only(bottom: 4), child: child)),
+          const Divider(height: 14),
+        ],
+      ),
+    );
+  }
   return Row(
     children: [
       Flexible(
@@ -3115,6 +3510,18 @@ Widget _SubButton(String label, Function() onPressed, [bool enabled = true]) {
 // ignore: non_constant_identifier_names
 Widget _SubLabeledWidget(BuildContext context, String label, Widget child,
     {bool enabled = true}) {
+  if (_compactHostSettings) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(translate(label),
+            style: TextStyle(color: disabledTextColor(context, enabled))),
+        child,
+      ],
+    );
+  }
   return Row(
     children: [
       Text(
@@ -3134,6 +3541,34 @@ Widget _lock(
   String label,
   Function() onUnlock,
 ) {
+  Future<void> unlock() async {
+    final unlockPin = bind.mainGetUnlockPin();
+    if (unlockPin.isEmpty || isUnlockPinDisabled()) {
+      final checked = await callMainCheckSuperUserPermission();
+      if (checked) onUnlock();
+    } else {
+      checkUnlockPinDialog(unlockPin, onUnlock);
+    }
+  }
+  if (_compactHostSettings) {
+    if (!locked) return const SizedBox.shrink();
+    return Builder(builder: (context) {
+      final theme = Theme.of(context);
+      return Container(
+        decoration: BoxDecoration(
+          color: theme.scaffoldBackgroundColor,
+          border: Border(top: BorderSide(color: theme.dividerColor.withOpacity(0.5))),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: unlock,
+          icon: const Icon(Icons.lock_outline, size: 16),
+          label: Text(translate(label)),
+        ),
+      );
+    });
+  }
   return Offstage(
       offstage: !locked,
       child: Row(
@@ -3154,17 +3589,7 @@ Widget _lock(
                             ),
                             Text(translate(label)).marginOnly(left: 5),
                           ]).marginSymmetric(vertical: 2)),
-                  onPressed: () async {
-                    final unlockPin = bind.mainGetUnlockPin();
-                    if (unlockPin.isEmpty || isUnlockPinDisabled()) {
-                      bool checked = await callMainCheckSuperUserPermission();
-                      if (checked) {
-                        onUnlock();
-                      }
-                    } else {
-                      checkUnlockPinDialog(unlockPin, onUnlock);
-                    }
-                  },
+                  onPressed: unlock,
                 ).marginSymmetric(horizontal: 2, vertical: 4),
               ).marginOnly(left: _kCardLeftMargin),
             ).marginOnly(top: 10),
