@@ -25,6 +25,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
+import '../widgets/tabbar_widget.dart';
 
 class DesktopHomePage extends StatefulWidget {
   const DesktopHomePage({Key? key}) : super(key: key);
@@ -36,7 +37,7 @@ class DesktopHomePage extends StatefulWidget {
 const borderColor = Color(0xFF2F65BA);
 
 class _DesktopHomePageState extends State<DesktopHomePage>
-    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver, WindowListener {
   final _leftPaneScrollController = ScrollController();
 
   @override
@@ -55,11 +56,34 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   final RxBool _block = false.obs;
 
   final GlobalKey _childKey = GlobalKey();
+  bool _hostPasswordVisible = false;
+  Worker? _hostTabWorker;
+  bool get _compactHost => isMacOS && bind.isIncomingOnly();
+
+  void _hideHostPassword() {
+    if (mounted && _hostPasswordVisible) {
+      setState(() => _hostPasswordVisible = false);
+    }
+  }
+
+  void _openHostSettings(SettingsTabKey tab) {
+    _hideHostPassword();
+    DesktopSettingPage.switch2page(tab);
+  }
+
+  @override
+  void onWindowBlur() {
+    if (_compactHost) _hideHostPassword();
+  }
+
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final isIncomingOnly = bind.isIncomingOnly();
+    if (_compactHost) {
+      return _buildBlock(child: _buildHostHome(context));
+    }
     return _buildBlock(
         child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,6 +98,313 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget _buildBlock({required Widget child}) {
     return buildRemoteBlock(
         block: _block, mask: true, use: canBeBlocked, child: child);
+  }
+
+  // The native incoming-only page uses the same server model and actions as
+  // the original home page; only its presentation is different.
+  Widget _buildHostHome(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final textColor = Theme.of(context).textTheme.bodyMedium?.color;
+    final canChangeSettings = !bind.isDisableSettings() &&
+        DesktopSettingPage.tabKeys.isNotEmpty;
+    final canChangePassword = canChangeSettings &&
+        DesktopSettingPage.tabKeys.contains(SettingsTabKey.safety);
+    final quitButtonText =
+        bind.mainGetBuildinOption(key: kOptionQuitButtonText).trim();
+    final permissionsReady = bind.mainIsCanScreenRecording(prompt: false) &&
+        bind.mainIsProcessTrusted(prompt: false) &&
+        bind.mainIsCanInputMonitoring(prompt: false);
+
+    void resizeAfterLayout() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && isInHomePage()) _updateWindowSize();
+      });
+    }
+    resizeAfterLayout();
+
+    return ChangeNotifierProvider.value(
+      value: gFFI.serverModel,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          width: 346,
+          child: NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              resizeAfterLayout();
+              return false;
+            },
+            child: SingleChildScrollView(
+              controller: _leftPaneScrollController,
+              child: SizeChangedLayoutNotifier(
+                child: Padding(
+                  key: _childKey,
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      buildPresetPasswordWarning(),
+                      if (bind.isCustomClient()) loadPowered(context),
+                      if (bind.isCustomClient()) loadLogo(),
+                      _hostStatus(context),
+                      const SizedBox(height: 10),
+                      Consumer<ServerModel>(
+                        builder: (_, model, __) => Obx(() {
+                          final allowTemporaryPassword = !svcStopped.value &&
+                              model.approveMode != 'click' &&
+                              model.verificationMethod != kUsePermanentPassword;
+                          return Container(
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              color: colors.background,
+                              border: Border.all(
+                                color: textColor?.withOpacity(0.12) ??
+                                    MyTheme.border,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Column(
+                              children: [
+                                ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: model.serverId,
+                                  builder: (_, value, __) => _hostCredential(
+                                    context,
+                                    'ID',
+                                    value.text,
+                                    [
+                                      _hostIcon(
+                                        context,
+                                        Icons.content_copy_outlined,
+                                        'Copy to clipboard',
+                                        () => _hostCopy(value.text),
+                                      ),
+                                    ],
+                                    onDoubleTap: () => _hostCopy(value.text),
+                                  ),
+                                ),
+                                Divider(height: 1, color: textColor?.withOpacity(0.10)),
+                                ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: model.serverPasswd,
+                                  builder: (_, value, __) {
+                                    final available = allowTemporaryPassword &&
+                                        value.text.isNotEmpty &&
+                                        value.text != '-' &&
+                                        value.text != translate('Generating ...');
+                                    final revealed =
+                                        _hostPasswordVisible && available;
+                                    return _hostCredential(
+                                      context,
+                                      'One-time Password',
+                                      available
+                                          ? (revealed ? value.text : '••••••')
+                                          : '-',
+                                      [
+                                        _hostIcon(
+                                          context,
+                                          revealed ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                          'One-time Password',
+                                          available
+                                              ? () => setState(() {
+                                                    _hostPasswordVisible =
+                                                        !_hostPasswordVisible;
+                                                  })
+                                              : null,
+                                        ),
+                                        _hostIcon(
+                                          context,
+                                          Icons.refresh,
+                                          'Refresh Password',
+                                          available
+                                              ? () {
+                                                  setState(() => _hostPasswordVisible = false);
+                                                  bind.mainUpdateTemporaryPassword();
+                                                }
+                                              : null,
+                                        ),
+                                        if (canChangePassword)
+                                          _hostIcon(
+                                            context,
+                                            Icons.edit_outlined,
+                                            'Change Password',
+                                            () => _openHostSettings(
+                                                SettingsTabKey.safety),
+                                          ),
+                                      ],
+                                      onDoubleTap: revealed
+                                          ? () => _hostCopy(value.text)
+                                          : null,
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (permissionsReady)
+                            Tooltip(
+                              message: translate('Permissions'),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.check, color: Color(0xFF32BEA6), size: 15),
+                                  const SizedBox(width: 4),
+                                  Text(translate('Permissions'),
+                                      style: TextStyle(fontSize: 12, color: textColor?.withOpacity(0.75))),
+                                ],
+                              ),
+                            ),
+                          if (canChangeSettings)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              onPressed: () => _openHostSettings(
+                                DesktopSettingPage.tabKeys.contains(SettingsTabKey.safety)
+                                    ? SettingsTabKey.safety
+                                    : DesktopSettingPage.tabKeys.first,
+                              ),
+                              icon: const Icon(Icons.settings_outlined, size: 15),
+                              label: Text(translate('Settings')),
+                            ),
+                          TextButton(
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                            onPressed: () => SystemNavigator.pop(),
+                            child: Text(quitButtonText.isEmpty ? translate('Quit') : quitButtonText),
+                          ),
+                        ],
+                      ),
+                      Obx(() => buildHelpCards(stateGlobal.updateUrl.value,
+                          includeQuit: false)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _hostStatus(BuildContext context) {
+    return Obx(() {
+      final stopped = svcStopped.value;
+      final status = stateGlobal.svcStatus.value;
+      final ready = !stopped && status == SvcStatus.ready;
+      final color = ready
+          ? const Color(0xFF32BEA6)
+          : stopped || status == SvcStatus.connecting
+              ? kColorWarn
+              : const Color(0xFFE04F5F);
+      final label = stopped
+          ? 'Service is not running'
+          : status == SvcStatus.connecting
+              ? 'connecting_status'
+              : status == SvcStatus.notReady
+                  ? 'not_ready_status'
+                  : 'Ready';
+      return Row(
+        children: [
+          Container(
+            width: 8, height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(translate(label),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+          ),
+          if (stopped)
+            TextButton(
+                onPressed: () async => start_service(true),
+                child: Text(translate('Start service'))),
+        ],
+      );
+    });
+  }
+
+  Widget _hostCredential(
+    BuildContext context,
+    String label,
+    String value,
+    List<Widget> actions, {
+    VoidCallback? onDoubleTap,
+  }) {
+    final textColor = Theme.of(context).textTheme.bodyMedium?.color;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 2, height: 20,
+          color: MyTheme.accent,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: Text(translate(label),
+              style: TextStyle(
+                  fontSize: 12, color: textColor?.withOpacity(0.75))),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 4,
+          child: GestureDetector(
+            onDoubleTap: onDoubleTap,
+            child: Text(value,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+          ),
+        ),
+        ...actions,
+      ],
+    );
+  }
+
+  Widget _hostIcon(BuildContext context, IconData icon, String label,
+      VoidCallback? onPressed) {
+    return IconButton(
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 30, minHeight: 34),
+      padding: const EdgeInsets.all(5),
+      iconSize: 16,
+      tooltip: translate(label),
+      onPressed: onPressed,
+      icon: Icon(icon),
+    );
+  }
+
+  void _hostCopy(String value) {
+    if (value.isEmpty || value == '-' || value == translate('Generating ...')) {
+      return;
+    }
+    Clipboard.setData(ClipboardData(text: value));
+    showToast(translate('Copied'));
+  }
+
+  Future<void> _updateHostStatus() async {
+    try {
+      final status =
+          jsonDecode(await bind.mainGetConnectStatus()) as Map<String, dynamic>;
+      final statusNum = status['status_num'];
+      stateGlobal.svcStatus.value = statusNum == 1
+          ? SvcStatus.ready
+          : statusNum == 0
+              ? SvcStatus.connecting
+              : SvcStatus.notReady;
+      final videoConnections = status['video_conn_count'];
+      if (videoConnections is int) {
+        stateGlobal.videoConnCount.value = videoConnections;
+      }
+    } catch (_) {
+      stateGlobal.svcStatus.value = SvcStatus.notReady;
+    }
   }
 
   Widget buildLeftPane(BuildContext context) {
@@ -428,7 +759,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  Widget buildHelpCards(String updateUrl) {
+  Widget buildHelpCards(String updateUrl, {bool includeQuit = true}) {
     if (isWindows &&
         !bind.isDisableInstallation() &&
         bind.mainIsInstalled() &&
@@ -573,7 +904,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         );
       }
     }
-    if (bind.isIncomingOnly()) {
+    if (bind.isIncomingOnly() && includeQuit) {
       final quitButtonText =
           bind.mainGetBuildinOption(key: kOptionQuitButtonText).trim();
       return Align(
@@ -617,6 +948,50 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           isCardClosed = true;
         });
       }
+    }
+
+    if (_compactHost) {
+      final theme = Theme.of(context);
+      return Container(
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.background,
+          border: Border.all(color: theme.dividerColor.withOpacity(0.5)),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (title.isNotEmpty || closeButton == true)
+              Row(children: [
+                if (title.isNotEmpty)
+                  Expanded(child: Text(translate(title),
+                      style: const TextStyle(fontWeight: FontWeight.w500)))
+                else const Spacer(),
+                if (closeButton == true)
+                  IconButton(
+                      tooltip: translate('Close'),
+                      onPressed: closeCard,
+                      icon: const Icon(Icons.close, size: 16)),
+              ]),
+            if (content.isNotEmpty) Text(translate(content),
+                style: const TextStyle(fontSize: 12)),
+            if (btnText.isNotEmpty || help != null)
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (btnText.isNotEmpty) OutlinedButton(
+                      onPressed: onPressed, child: Text(translate(btnText))),
+                  if (help != null && link != null) TextButton(
+                      onPressed: () => launchUrl(Uri.parse(link)),
+                      child: Text(translate(help))),
+                ],
+              ),
+          ],
+        ),
+      );
     }
 
     return Stack(
@@ -717,8 +1092,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    if (_compactHost) {
+      windowManager.addListener(this);
+      _hostTabWorker = ever(
+        Get.find<DesktopTabController>().state,
+        (_) {
+          if (!isInHomePage()) _hideHostPassword();
+        },
+      );
+      gFFI.serverModel.serverPasswd.addListener(_hideHostPassword);
+    }
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       await gFFI.serverModel.fetchID();
+      if (_compactHost) await _updateHostStatus();
       final error = await bind.mainGetError();
       if (systemError != error) {
         systemError = error;
@@ -901,6 +1287,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void dispose() {
     _uniLinksSubscription?.cancel();
+    if (_compactHost) {
+      windowManager.removeListener(this);
+      _hostTabWorker?.dispose();
+      gFFI.serverModel.serverPasswd.removeListener(_hideHostPassword);
+    }
     Get.delete<RxBool>(tag: 'stop-service');
     _updateTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -912,6 +1303,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       shouldBeBlocked(_block, canBeBlocked);
+      if (_compactHost && mounted) setState(() {});
+    } else if (_compactHost) {
+      _hideHostPassword();
     }
   }
 }
